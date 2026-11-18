@@ -87,7 +87,7 @@ func New(cfg *config.Config, geminiModel, openAIModel string) (*Client, error) {
 		client.keys = append(client.keys, key{KindGemini, number + 1, gemini})
 	}
 	if len(client.keys) == 0 {
-		return nil, errors.New("no llm api key configured")
+		gologging.Warn("llm: no api key configured, changelogs will only contain the technical changes")
 	}
 	client.blocked = make([]time.Time, len(client.keys))
 	for _, kind := range client.Kinds() {

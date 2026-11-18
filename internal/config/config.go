@@ -58,7 +58,6 @@ func Load() (*Config, error) {
 		{"API_ID", cfg.APIID == 0},
 		{"API_HASH", cfg.APIHash == ""},
 		{"TELEGRAPH_TOKEN", cfg.TelegraphToken == ""},
-		{"GEMINI_TOKEN or OPENAI_TOKEN", cfg.GeminiToken == "" && cfg.OpenAIToken == ""},
 		{"CHANNEL_ID", cfg.ChannelID == 0},
 		{"LOG_CHAT_ID", cfg.LogChatID == 0},
 		{"BACKUP_CHAT_ID", cfg.BackupChatID == 0},
