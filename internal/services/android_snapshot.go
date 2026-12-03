@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Laky-64/gologging"
 	"github.com/TGScheme/TLExtractorBot/internal/db"
@@ -35,6 +36,23 @@ func resolveDropped(previous, extracted []string, dropped map[string]int64, buil
 	return missing, restored, excluded
 }
 
+func trustUpstream(upstream map[string]bool, missing, restored []string, excluded map[string]bool, dropped map[string]int64) ([]string, []string) {
+	if len(upstream) == 0 {
+		return missing, restored
+	}
+	missing = slices.DeleteFunc(missing, func(id string) bool { return upstream[id] })
+	for id := range excluded {
+		if !upstream[id] {
+			continue
+		}
+		delete(excluded, id)
+		if _, ok := dropped[id]; ok && !slices.Contains(restored, id) {
+			restored = append(restored, id)
+		}
+	}
+	return missing, restored
+}
+
 func otherPackageObjects(others, extracted []string, excluded map[string]bool) map[string]bool {
 	present := make(map[string]bool, len(extracted))
 	for _, id := range extracted {
@@ -66,6 +84,7 @@ func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTyp
 			len(missing), len(previous),
 		)
 	}
+	missing, restored = trustUpstream(s.scheme.UpstreamObjects(fullScheme.Layer), missing, restored, excluded, dropped)
 	for _, id := range missing {
 		if err = s.db.SetDroppedObject(id, build); err != nil {
 			return err
