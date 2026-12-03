@@ -53,6 +53,10 @@ func (s *Service) extract(update UpdateInfo) error {
 	if err != nil {
 		return err
 	}
+	packageLayer, err := s.trackPackageLayer(update, fullScheme.Layer)
+	if err != nil {
+		return err
+	}
 	if isPatch && fullScheme.Layer > previewLayer {
 		gologging.Info(fmt.Sprintf("scheme: layer %d was never published, releasing it instead of patching", fullScheme.Layer))
 		isPatch = false
@@ -74,7 +78,7 @@ func (s *Service) extract(update UpdateInfo) error {
 
 	differences := scheme.GetDiffs(preview, fullScheme)
 	if fullScheme.Layer < previewLayer {
-		return s.bot.DropStatus()
+		return s.announcePulled(update, fullScheme.Layer, previewLayer, packageLayer, settings.PulledLayer)
 	}
 	firstStable, err := s.becameStable(fullScheme, preview)
 	if err != nil {

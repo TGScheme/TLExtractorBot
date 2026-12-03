@@ -8,7 +8,8 @@ SELECT last_version_code,
        llm_model,
        openai_model,
        draft_page_key,
-       draft_page_path
+       draft_page_path,
+       pulled_layer
 FROM settings
 WHERE id = TRUE;
 
@@ -38,3 +39,6 @@ UPDATE settings SET openai_model = @openai_model, updated_at = NOW() WHERE id = 
 
 -- name: SetDraftPage :exec
 UPDATE settings SET draft_page_key = @draft_page_key, draft_page_path = @draft_page_path, updated_at = NOW() WHERE id = TRUE;
+
+-- name: SetPulledLayer :exec
+UPDATE settings SET pulled_layer = @pulled_layer, updated_at = NOW() WHERE id = TRUE;
