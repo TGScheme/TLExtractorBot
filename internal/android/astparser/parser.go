@@ -66,6 +66,9 @@ func Parse(astClass *javaTypes.AstClass, language *sitter.Language) (ParseResult
 			}
 			closer()
 		}
+		if res.ReturnType == "" {
+			res.ReturnType = genericReturnType(astClass.ExtendsArgument)
+		}
 	}
 	return res, nil
 }

@@ -109,11 +109,11 @@ func (s *Service) buildScheme(
 			return nil, err
 		}
 		s.updateStatus(update, isPatch, stageExtracting, 100)
-		fullScheme, extracted, err := android.ExtractScheme(s.cfg.WorkDir, s.scheme, branch)
+		fullScheme, extracted, generated, err := android.ExtractScheme(s.cfg.WorkDir, s.scheme, branch)
 		if err != nil {
 			return nil, err
 		}
-		if err = s.applyDropped(update, fullScheme, preview, extracted); err != nil {
+		if err = s.applyDropped(update, fullScheme, preview, extracted, generated); err != nil {
 			return nil, err
 		}
 		return fullScheme, nil

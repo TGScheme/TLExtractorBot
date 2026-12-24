@@ -83,5 +83,12 @@ func getClassFiles(workDir string, language *sitter.Language) (map[string]string
 		}
 	}
 
+	tlgen, err := getTlgenFile(workDir)
+	if err != nil {
+		return nil, err
+	}
+	if tlgen != "" {
+		contentFiles[consts.TlgenParent] = tlgen
+	}
 	return contentFiles, nil
 }

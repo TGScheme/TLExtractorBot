@@ -53,6 +53,26 @@ func trustUpstream(upstream map[string]bool, missing, restored []string, exclude
 	return missing, restored
 }
 
+func ungeneratedMethods(preview *schemeTypes.TLFullScheme, extracted []string, dropped map[string]int64) map[string]bool {
+	if preview == nil {
+		return nil
+	}
+	present := make(map[string]bool, len(extracted))
+	for _, id := range extracted {
+		present[id] = true
+	}
+	ungenerated := make(map[string]bool)
+	for _, part := range []*schemeTypes.TLScheme{&preview.MainApi, &preview.E2EApi} {
+		for _, method := range part.Methods {
+			id := scheme.ParseConstructor(method.Constructor())
+			if _, isDropped := dropped[id]; !present[id] && !isDropped {
+				ungenerated[id] = true
+			}
+		}
+	}
+	return ungenerated
+}
+
 func otherPackageObjects(others, extracted []string, excluded map[string]bool) map[string]bool {
 	present := make(map[string]bool, len(extracted))
 	for _, id := range extracted {
@@ -67,7 +87,7 @@ func otherPackageObjects(others, extracted []string, excluded map[string]bool) m
 	return kept
 }
 
-func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTypes.TLFullScheme, extracted []string) error {
+func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTypes.TLFullScheme, extracted []string, generated bool) error {
 	previous, err := s.db.LoadExtractedObjects(update.Package)
 	if err != nil {
 		return err
@@ -78,6 +98,14 @@ func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTyp
 	}
 	build := int64(update.BuildNumber)
 	missing, restored, excluded := resolveDropped(previous, extracted, dropped, build)
+	var ungenerated map[string]bool
+	if generated {
+		ungenerated = ungeneratedMethods(preview, extracted, dropped)
+		missing = slices.DeleteFunc(missing, func(id string) bool { return ungenerated[id] })
+		for id := range ungenerated {
+			delete(excluded, id)
+		}
+	}
 	if len(previous) > 0 && float64(len(missing)) > float64(len(previous))*maxRemovalRatio {
 		return fmt.Errorf(
 			"the app dropped %d of %d objects, refusing to publish a likely broken extraction",
@@ -107,6 +135,9 @@ func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTyp
 	}
 	if kept := scheme.KeepObjects(fullScheme, preview, otherPackageObjects(others, extracted, excluded)); kept > 0 {
 		gologging.Info(fmt.Sprintf("scheme: kept %d objects that only the other apk packages carry", kept))
+	}
+	if kept := scheme.KeepObjects(fullScheme, preview, ungenerated); kept > 0 {
+		gologging.Info(fmt.Sprintf("scheme: kept %d methods that %s no longer generates", kept, update.Package))
 	}
 	return db.IgnoreNoRows(s.db.SaveExtractedObjects(update.Package, extracted))
 }

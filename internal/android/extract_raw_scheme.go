@@ -66,6 +66,7 @@ func extractRawScheme(workDir string) (*types.RawTLScheme, error) {
 	}
 	var scheme types.RawTLScheme
 	scheme.Layer = layer
+	concreteNames := make(map[string]string)
 
 	allNames := make(map[string]bool)
 	for _, parentClasses := range classes {
@@ -145,12 +146,16 @@ func extractRawScheme(workDir string) (*types.RawTLScheme, error) {
 				if baseScheme.Type == "" {
 					continue
 				}
+				addConcreteName(concreteNames, className, parent, mtProtoName)
 				scheme.Constructors = append(scheme.Constructors, &types.TLConstructor{
 					TLBase:    baseScheme,
 					Predicate: mtProtoName,
 				})
 			}
 		}
+	}
+	for _, method := range scheme.Methods {
+		method.Type = resolveConcreteName(concreteNames, method.Type)
 	}
 	return &scheme, nil
 }

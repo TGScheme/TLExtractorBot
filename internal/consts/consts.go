@@ -3,8 +3,13 @@ package consts
 import (
 	"path"
 	"regexp"
+	"strings"
 	"time"
 )
+
+func packageSources(pkg string) string {
+	return path.Join(TempSourcesRoot, strings.ReplaceAll(pkg, ".", "/"))
+}
 
 const (
 	TDesktopSources = "https://raw.githubusercontent.com/telegramdesktop/tdesktop/%s/Telegram/SourceFiles"
@@ -30,13 +35,17 @@ var (
 	AndroidChannels = []string{"TAndroidBeta", "TAndroidAPK"}
 	TempFolder      = "temp"
 	TgnetPackage    = "org.telegram.tgnet"
+	TlgenPackage    = "org.telegram.tlgen"
+	TlgenParent     = "TLgen"
+	TlgenPrefix     = "TLMethod_"
 	BannersFolder   = "banners"
 	TempBins        = path.Join(TempFolder, "bins")
 	TempApk         = path.Join(TempBins, "telegram.apk")
 	TempDex         = path.Join(TempBins, "dex")
 	TempDecompiled  = path.Join(TempFolder, "decompiled")
 	TempSourcesRoot = path.Join(TempDecompiled, "sources")
-	TempSources     = path.Join(TempSourcesRoot, "org", "telegram", "tgnet")
+	TempSources     = packageSources(TgnetPackage)
+	TempTlgen       = packageSources(TlgenPackage)
 )
 
 var (

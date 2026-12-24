@@ -19,8 +19,12 @@ type dexFile struct {
 	data []byte
 }
 
-func selectInputs(apk, dexDir, pkg string) []string {
-	inputs, err := extractDexInputs(apk, dexDir, "L"+strings.ReplaceAll(pkg, ".", "/")+"/")
+func selectInputs(apk, dexDir string, packages []string) []string {
+	prefixes := make([]string, 0, len(packages))
+	for _, pkg := range packages {
+		prefixes = append(prefixes, "L"+strings.ReplaceAll(pkg, ".", "/")+"/")
+	}
+	inputs, err := extractDexInputs(apk, dexDir, prefixes)
 	if err != nil {
 		gologging.Warn("jadx: decompiling the whole apk:", err)
 		return []string{apk}
@@ -28,7 +32,7 @@ func selectInputs(apk, dexDir, pkg string) []string {
 	return inputs
 }
 
-func extractDexInputs(apk, dexDir, prefix string) ([]string, error) {
+func extractDexInputs(apk, dexDir string, prefixes []string) ([]string, error) {
 	dexes, err := readDexes(apk)
 	if err != nil {
 		return nil, err
@@ -41,7 +45,7 @@ func extractDexInputs(apk, dexDir, prefix string) ([]string, error) {
 	}
 	var inputs, names []string
 	for _, dex := range dexes {
-		defined, err := countClasses(dex.data, prefix)
+		defined, err := countClasses(dex.data, prefixes)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", dex.name, err)
 		}
@@ -56,7 +60,7 @@ func extractDexInputs(apk, dexDir, prefix string) ([]string, error) {
 		names = append(names, fmt.Sprintf("%s (%d classes)", dex.name, defined))
 	}
 	if len(inputs) == 0 {
-		return nil, fmt.Errorf("no dex defines %s", prefix)
+		return nil, fmt.Errorf("no dex defines %s", strings.Join(prefixes, ", "))
 	}
 	gologging.Info(fmt.Sprintf("jadx: decompiling %s out of %d dex files", strings.Join(names, ", "), len(dexes)))
 	return inputs, nil
@@ -92,7 +96,7 @@ func readDexes(apk string) ([]dexFile, error) {
 	return dexes, nil
 }
 
-func countClasses(data []byte, prefix string) (int, error) {
+func countClasses(data []byte, prefixes []string) (int, error) {
 	if len(data) < 0x70 || !bytes.HasPrefix(data, []byte("dex\n")) {
 		return 0, errors.New("invalid dex header")
 	}
@@ -120,11 +124,14 @@ func countClasses(data []byte, prefix string) (int, error) {
 			offset++
 		}
 		offset++
-		if offset+uint64(len(prefix)) > uint64(len(data)) {
+		if offset >= uint64(len(data)) {
 			return 0, errors.New("string offset out of bounds")
 		}
-		if bytes.HasPrefix(data[offset:], []byte(prefix)) {
-			defined++
+		for _, prefix := range prefixes {
+			if bytes.HasPrefix(data[offset:], []byte(prefix)) {
+				defined++
+				break
+			}
 		}
 	}
 	return defined, err

@@ -40,7 +40,8 @@ func Decompile(cfg *config.Config, onProgress func(percentage int64)) error {
 	if !hasJVMOpt(jvmOpts, "-XX:ActiveProcessorCount") {
 		jvmOpts = append(jvmOpts, "-XX:ActiveProcessorCount="+strconv.Itoa(threads))
 	}
-	inputs := selectInputs(path.Join(cfg.WorkDir, consts.TempApk), path.Join(cfg.WorkDir, consts.TempDex), consts.TgnetPackage)
+	packages := []string{consts.TgnetPackage, consts.TlgenPackage}
+	inputs := selectInputs(path.Join(cfg.WorkDir, consts.TempApk), path.Join(cfg.WorkDir, consts.TempDex), packages)
 	args := append(
 		jvmOpts,
 		"-Djdk.util.zip.disableZip64ExtraFieldValidation=true",
@@ -48,12 +49,12 @@ func Decompile(cfg *config.Config, onProgress func(percentage int64)) error {
 		"TLExtract",
 		strings.Join(inputs, string(os.PathListSeparator)),
 		sources,
-		consts.TgnetPackage,
+		strings.Join(packages, ","),
 		strconv.Itoa(threads),
 	)
 	gologging.Info(fmt.Sprintf(
-		"jadx: %d threads (numcpu %d, gomaxprocs %d), jvm opts %q, package %s",
-		threads, runtime.NumCPU(), runtime.GOMAXPROCS(0), strings.Join(jvmOpts, " "), consts.TgnetPackage,
+		"jadx: %d threads (numcpu %d, gomaxprocs %d), jvm opts %q, packages %s",
+		threads, runtime.NumCPU(), runtime.GOMAXPROCS(0), strings.Join(jvmOpts, " "), strings.Join(packages, ", "),
 	))
 	started := time.Now()
 	cmd := exec.Command(cfg.JavaBin, args...)

@@ -22,7 +22,7 @@ public final class TLExtract {
     public static void main(String[] argv) throws Exception {
         ((Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)).setLevel(Level.ERROR);
         if (argv.length < 4) {
-            System.err.println("usage: TLExtract <inputs> <sources-dir> <package-prefix> <threads>");
+            System.err.println("usage: TLExtract <inputs> <sources-dir> <package-prefixes> <threads>");
             System.exit(2);
         }
         List<File> inputs = new ArrayList<>();
@@ -30,7 +30,7 @@ public final class TLExtract {
             inputs.add(new File(input));
         }
         Path sources = Path.of(argv[1]);
-        String prefix = argv[2];
+        String[] prefixes = argv[2].split(",");
         int threads = Math.max(1, Integer.parseInt(argv[3]));
 
         JadxArgs args = new JadxArgs();
@@ -48,12 +48,15 @@ public final class TLExtract {
 
             List<JavaClass> selected = new ArrayList<>();
             for (JavaClass cls : jadx.getClasses()) {
-                if (cls.getFullName().startsWith(prefix)) {
-                    selected.add(cls);
+                for (String prefix : prefixes) {
+                    if (cls.getFullName().startsWith(prefix + ".")) {
+                        selected.add(cls);
+                        break;
+                    }
                 }
             }
             if (selected.isEmpty()) {
-                System.err.println("no class matched " + prefix);
+                System.err.println("no class matched " + argv[2]);
                 System.exit(1);
             }
 

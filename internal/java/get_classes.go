@@ -100,7 +100,7 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 			classTree.Close()
 			parserClass.Close()
 			extendNode := data.Captures[2].Node
-			var extendPackageName, extendClassName string
+			var extendPackageName, extendClassName, extendArgument string
 			switch extendNode.Kind() {
 			case "scoped_type_identifier":
 				extendPackageName = extendNode.Child(0).Utf8Text(fileBytes)
@@ -109,7 +109,9 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 				extendPackageName = parent
 				extendClassName = extendNode.Utf8Text(fileBytes)
 			case "generic_type":
-
+				if arguments := extendNode.Child(1); arguments != nil {
+					extendArgument = strings.TrimSuffix(strings.TrimPrefix(arguments.Utf8Text(fileBytes), "<"), ">")
+				}
 				base := extendNode.Child(0)
 				switch base.Kind() {
 				case "scoped_type_identifier":
@@ -120,11 +122,19 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 					extendClassName = base.Utf8Text(fileBytes)
 				}
 			}
+			if method, ok := strings.CutPrefix(extendClassName, consts.TlgenPrefix); ok {
+				extendPackageName = consts.TlgenParent
+				extendClassName = "TL_" + method
+			}
 			allClassesReturn[parent][className] = &types.AstClass{
-				Vars:           classVars,
-				Functions:      classMethods,
-				ExtendsPackage: extendPackageName,
-				ExtendsName:    extendClassName,
+				Vars:            classVars,
+				Functions:       classMethods,
+				ExtendsPackage:  extendPackageName,
+				ExtendsName:     extendClassName,
+				ExtendsArgument: extendArgument,
+			}
+			if parent == consts.TlgenParent {
+				addSerializedConstructor(allClassesReturn[parent][className])
 			}
 		}
 		tree.Close()
@@ -143,10 +153,11 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 			}
 
 			classesReturn[parent][className] = &types.AstClass{
-				Vars:           classInfo.Vars,
-				Functions:      classInfo.Functions,
-				ExtendsPackage: classInfo.ExtendsPackage,
-				ExtendsName:    classInfo.ExtendsName,
+				Vars:            classInfo.Vars,
+				Functions:       classInfo.Functions,
+				ExtendsPackage:  classInfo.ExtendsPackage,
+				ExtendsName:     classInfo.ExtendsName,
+				ExtendsArgument: classInfo.ExtendsArgument,
 			}
 
 			extendedVars, extendedFunctions := appendAllExtends(

@@ -1,6 +1,7 @@
 package astparser
 
 import (
+	"github.com/TGScheme/TLExtractorBot/internal/consts"
 	javaTypes "github.com/TGScheme/TLExtractorBot/internal/java/types"
 	"strconv"
 	"strings"
@@ -60,7 +61,7 @@ func parseStreamPrimitive(javaType string) (string, bool) {
 
 func FileNamespace(parent string) string {
 	switch parent {
-	case "TLRPC", "TLObject":
+	case "TLRPC", "TLObject", consts.TlgenParent:
 		return ""
 	}
 	return strings.TrimPrefix(parent, "TL_")
