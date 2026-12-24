@@ -48,6 +48,7 @@ func New(
 }
 
 func (s *Service) Register(c *cron.Cron) error {
+	s.pollCoreFork()
 	if _, err := c.AddFunc("@every 30s", s.pollCoreFork); err != nil {
 		return err
 	}

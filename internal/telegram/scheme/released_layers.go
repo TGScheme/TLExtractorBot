@@ -8,11 +8,67 @@ import (
 	"github.com/TGScheme/TLExtractorBot/internal/telegram/scheme/types"
 	"regexp"
 	"strconv"
+	"time"
 
+	"github.com/Laky-64/gologging"
 	"github.com/Laky-64/http"
+	"github.com/TGScheme/TLExtractorBot/internal/db"
 )
 
+const fallbackRetryDelay = 10 * time.Minute
+
+func (ctx *Client) releasedFingerprints() (map[int]string, error) {
+	if ctx.fingerprints != nil {
+		return ctx.fingerprints, nil
+	}
+	rows, err := ctx.db.ReleasedStore.ListReleasedFingerprints()
+	if err != nil {
+		return nil, err
+	}
+	fingerprints := make(map[int]string, len(rows))
+	for _, row := range rows {
+		fingerprints[int(row.Layer)] = row.Fingerprint
+	}
+	ctx.fingerprints = fingerprints
+	return fingerprints, nil
+}
+
+func sameFingerprint(fingerprints map[int]string, layer int, fingerprint string) int {
+	for other, value := range fingerprints {
+		if other != layer && value == fingerprint {
+			return other
+		}
+	}
+	return 0
+}
+
+func (ctx *Client) shouldFetch(layer, startLayer int, fingerprints map[int]string) bool {
+	if tried, ok := ctx.fallbackTry[layer]; ok {
+		return time.Since(tried) >= fallbackRetryDelay
+	}
+	fingerprint, stored := fingerprints[layer]
+	if !stored {
+		return layer >= startLayer
+	}
+	for other, value := range fingerprints {
+		if other < layer && value == fingerprint {
+			return true
+		}
+	}
+	return false
+}
+
+func (ctx *Client) invalidateRemoved() {
+	ctx.syncDep.Lock()
+	defer ctx.syncDep.Unlock()
+	ctx.removedComputed = false
+}
+
 func (ctx *Client) RefreshReleasedLayers() (latestVersion int, forceNoUpdate bool, err error) {
+	if !ctx.releasedMutex.TryLock() {
+		return 0, false, nil
+	}
+	defer ctx.releasedMutex.Unlock()
 	res, err := http.ExecuteRequest(fmt.Sprintf("%s/schema", consts.MainReleasedTL))
 	if err != nil {
 		return 0, false, err
@@ -39,28 +95,49 @@ func (ctx *Client) RefreshReleasedLayers() (latestVersion int, forceNoUpdate boo
 		startLayer = int(known)
 	}
 	latestVersion = versionsAvailable[len(versionsAvailable)-1]
-	if startLayer < latestVersion {
-		for _, layer := range versionsAvailable {
-			if layer < startLayer {
-				continue
-			}
-			tlRes, reqErr := http.ExecuteRequest(
-				fmt.Sprintf("%s/schema/json", consts.MainReleasedTL),
-				http.Cookies(map[string]string{
-					"stel_dev_layer": strconv.Itoa(layer),
-				}),
-			)
-			if reqErr != nil {
-				return 0, false, reqErr
-			}
-			var releasedLayer types.ReleasedLayer
-			if reqErr = json.Unmarshal(tlRes.Body, &releasedLayer); reqErr != nil {
-				return 0, false, reqErr
-			}
-			if reqErr = ctx.db.ReplaceReleasedLayer(layer, releasedLayer); reqErr != nil {
-				return 0, false, reqErr
-			}
+	fingerprints, err := ctx.releasedFingerprints()
+	if err != nil {
+		return 0, false, err
+	}
+	for _, layer := range versionsAvailable {
+		if !ctx.shouldFetch(layer, startLayer, fingerprints) {
+			continue
 		}
+		tlRes, reqErr := http.ExecuteRequest(
+			fmt.Sprintf("%s/schema/json", consts.MainReleasedTL),
+			http.Cookies(map[string]string{
+				"stel_dev_layer": strconv.Itoa(layer),
+			}),
+		)
+		if reqErr != nil {
+			return 0, false, reqErr
+		}
+		var releasedLayer types.ReleasedLayer
+		if reqErr = json.Unmarshal(tlRes.Body, &releasedLayer); reqErr != nil {
+			return 0, false, reqErr
+		}
+		fingerprint := db.ReleasedFingerprint(releasedLayer)
+		if other := sameFingerprint(fingerprints, layer, fingerprint); other != 0 {
+			ctx.fallbackTry[layer] = time.Now()
+			if _, stored := fingerprints[layer]; stored {
+				if reqErr = ctx.db.ReleasedStore.DeleteReleasedLayer(int64(layer)); reqErr != nil {
+					return 0, false, reqErr
+				}
+				delete(fingerprints, layer)
+				ctx.invalidateRemoved()
+			}
+			gologging.Warn(fmt.Sprintf("corefork: layer %d is still served as layer %d, retrying later", layer, other))
+			continue
+		}
+		delete(ctx.fallbackTry, layer)
+		if fingerprints[layer] == fingerprint {
+			continue
+		}
+		if reqErr = ctx.db.ReplaceReleasedLayer(layer, releasedLayer); reqErr != nil {
+			return 0, false, reqErr
+		}
+		fingerprints[layer] = fingerprint
+		ctx.invalidateRemoved()
 	}
 	return latestVersion, forceNoUpdate, nil
 }

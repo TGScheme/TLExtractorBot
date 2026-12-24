@@ -32,3 +32,9 @@ WHERE NOT EXISTS (
     WHERE r.crc32 = d.crc32
       AND r.layer = (SELECT MAX(layer) FROM released_objects)
 );
+
+-- name: ListReleasedFingerprints :many
+SELECT layer, md5(string_agg(kind::text || ':' || crc32::text, ',' ORDER BY kind::text, crc32))::text AS fingerprint
+FROM released_objects
+GROUP BY layer
+ORDER BY layer;
