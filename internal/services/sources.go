@@ -146,6 +146,9 @@ func (s *Service) processChannelPost(channel string, post *bot.ChannelPost, last
 	if version := consts.BetaPostVersionRgx.FindStringSubmatch(post.Text); version != nil {
 		update.VersionName, update.BuildNumber = version[1], uint32(postBuild(post.Text))
 	}
+	if !isPatch && s.failure.waiting(channel, post.ID) {
+		return true
+	}
 	if !isPatch && update.BuildNumber != 0 && int64(update.BuildNumber) <= lastVersion {
 		gologging.Info(fmt.Sprintf(
 			"%s: post %d carries %s (%d), already extracted up to %d",
@@ -157,6 +160,9 @@ func (s *Service) processChannelPost(channel string, post *bot.ChannelPost, last
 	info, err := s.downloadApk(update, isPatch, post.Document)
 	if err != nil {
 		gologging.Error(err)
+		if !isPatch && s.failure.record(channel, post.ID) {
+			advance()
+		}
 		return true
 	}
 	buildNumber := info.VersionCode / 10
@@ -172,9 +178,12 @@ func (s *Service) processChannelPost(channel string, post *bot.ChannelPost, last
 		return true
 	}
 	update.VersionName, update.BuildNumber, update.Package = info.VersionName, buildNumber, info.Package
-	_ = s.dispatch(update, func() error {
+	if err = s.dispatch(update, func() error {
 		return s.db.SettingsStore.SetLastVersionCode(int64(buildNumber))
-	})
+	}); err != nil && !isPatch && !s.failure.record(channel, post.ID) {
+		return true
+	}
+	s.failure = postFailure{}
 	advance()
 	return true
 }

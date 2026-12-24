@@ -25,6 +25,8 @@ type Service struct {
 	building atomic.Bool
 	polling  atomic.Bool
 	patch    atomic.Bool
+
+	failure postFailure
 }
 
 func New(
