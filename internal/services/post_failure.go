@@ -30,11 +30,19 @@ func (f *postFailure) record(channel string, postID int) bool {
 	f.attempts++
 	if f.attempts >= maxPostAttempts {
 		gologging.Error(fmt.Sprintf("%s: post %d failed %d times, skipping it", channel, postID, f.attempts))
-		*f = postFailure{}
 		return true
 	}
 	delay := postRetryDelay * time.Duration(f.attempts)
 	f.retryAt = time.Now().Add(delay)
 	gologging.Warn(fmt.Sprintf("%s: post %d failed (attempt %d of %d), retrying in %s", channel, postID, f.attempts, maxPostAttempts, delay))
 	return false
+}
+
+func (s *Service) recordFailure(channel string, postID int) bool {
+	skipped := s.failure.record(channel, postID)
+	s.reportFailedStatus(s.failure, skipped)
+	if skipped {
+		s.failure = postFailure{}
+	}
+	return skipped
 }

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"sync"
 	"sync/atomic"
 
 	"github.com/TGScheme/TLExtractorBot/internal/config"
@@ -27,6 +28,9 @@ type Service struct {
 	patch    atomic.Bool
 
 	failure postFailure
+
+	statusLock sync.Mutex
+	lastStatus map[string]any
 }
 
 func New(

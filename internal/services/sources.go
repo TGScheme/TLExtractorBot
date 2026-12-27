@@ -160,7 +160,7 @@ func (s *Service) processChannelPost(channel string, post *bot.ChannelPost, last
 	info, err := s.downloadApk(update, isPatch, post.Document)
 	if err != nil {
 		gologging.Error(err)
-		if !isPatch && s.failure.record(channel, post.ID) {
+		if !isPatch && s.recordFailure(channel, post.ID) {
 			advance()
 		}
 		return true
@@ -180,7 +180,7 @@ func (s *Service) processChannelPost(channel string, post *bot.ChannelPost, last
 	update.VersionName, update.BuildNumber, update.Package = info.VersionName, buildNumber, info.Package
 	if err = s.dispatch(update, func() error {
 		return s.db.SettingsStore.SetLastVersionCode(int64(buildNumber))
-	}); err != nil && !isPatch && !s.failure.record(channel, post.ID) {
+	}); err != nil && !isPatch && !s.recordFailure(channel, post.ID) {
 		return true
 	}
 	s.failure = postFailure{}
