@@ -19,6 +19,7 @@ type publication struct {
 	isPatch       bool
 	stableRelease bool
 	firstStable   bool
+	renamedFrom   int64
 	commit        *githubTypes.CommitInfo
 	changelog     *llm.Changelog
 	aiModel       string
@@ -89,6 +90,7 @@ func (p publication) post() string {
 		"patch_summary":  patchSummary(len(changes)),
 		"commit_urls":    p.commit.FilesLines,
 		"is_incremental": p.incremental,
+		"old_layer":      p.renamedFrom,
 	}
 	if p.hasBanner {
 		args["banner_url"] = bot.BannerSource

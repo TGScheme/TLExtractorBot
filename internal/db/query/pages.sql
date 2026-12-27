@@ -10,3 +10,9 @@ SELECT story FROM layer_pages WHERE layer = @layer;
 
 -- name: SetLayerStory :exec
 UPDATE layer_pages SET story = @story, updated_at = NOW() WHERE layer = @layer;
+
+-- name: GetLayerRenamedFrom :one
+SELECT renamed_from FROM layer_pages WHERE layer = @layer;
+
+-- name: ClearLayerRenamedFrom :exec
+UPDATE layer_pages SET renamed_from = 0, updated_at = NOW() WHERE layer = @layer;

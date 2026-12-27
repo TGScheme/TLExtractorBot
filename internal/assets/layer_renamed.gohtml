@@ -1,0 +1,7 @@
+import "os_utils"
+import "renamed_notice"
+
+<h3>Layer {{ old_layer }} Renamed to Layer {{ layer }}</h3>
+<p><i>{{ osFull(update) }} · Layer {{ layer }} · Preview</i></p>
+<blockquote>{{ renamedNotice(old_layer, layer) }}</blockquote>
+<footer>{{ osHashtags(update, false, layer, false) }}</footer>

@@ -76,22 +76,38 @@ func (s *Service) extract(update UpdateInfo) error {
 		gologging.Info(fmt.Sprintf("scheme: applied %d overrides", applied))
 	}
 
-	differences := scheme.GetDiffs(preview, fullScheme)
 	if fullScheme.Layer < previewLayer {
-		return s.announcePulled(update, fullScheme.Layer, previewLayer, packageLayer, settings.PulledLayer)
+		renamed, err := s.renamedLayer(fullScheme, preview, stable)
+		if err != nil {
+			return err
+		}
+		if !renamed {
+			return s.announcePulled(update, fullScheme.Layer, previewLayer, packageLayer, settings.PulledLayer)
+		}
+		if err = s.renameLayer(fullScheme, preview); err != nil {
+			return err
+		}
+	}
+	differences := scheme.GetDiffs(preview, fullScheme)
+	renamedFrom, err := s.db.PagesStore.GetLayerRenamedFrom(int64(fullScheme.Layer))
+	if err != nil {
+		return err
 	}
 	firstStable, err := s.becameStable(fullScheme, preview)
 	if err != nil {
 		return err
 	}
 	if differences == nil {
+		if renamedFrom != 0 && !firstStable {
+			return s.announceRenamed(update, fullScheme.Layer, renamedFrom)
+		}
 		if !firstStable {
 			return s.bot.DropStatus()
 		}
 		gologging.Info(fmt.Sprintf("scheme: layer %d became stable, announcing it", fullScheme.Layer))
 		isPatch = false
 	}
-	return s.publish(update, fullScheme, preview, differences, isPatch, firstStable)
+	return s.publish(update, fullScheme, preview, differences, isPatch, firstStable, renamedFrom)
 }
 
 func (s *Service) buildScheme(
@@ -182,6 +198,7 @@ func (s *Service) publish(
 	differences *schemeTypes.TLFullDifferences,
 	isPatch bool,
 	firstStable bool,
+	renamedFrom int64,
 ) error {
 	problems := scheme.Validate(fullScheme)
 	if fatal := scheme.FatalProblems(problems); len(fatal) > 0 {
@@ -231,6 +248,7 @@ func (s *Service) publish(
 		isPatch:       isPatch,
 		stableRelease: stableRelease,
 		firstStable:   firstStable,
+		renamedFrom:   renamedFrom,
 		commit:        commitInfo,
 		pageBanner:    s.cfg.BannerURL,
 		supportURL:    s.cfg.SupportURL,
@@ -311,6 +329,11 @@ func (s *Service) publish(
 	}
 	if err = s.bot.PublishRich(pub.post(), true, keyboard, bannerImage); err != nil {
 		return err
+	}
+	if renamedFrom != 0 {
+		if err = s.db.PagesStore.ClearLayerRenamedFrom(int64(fullScheme.Layer)); err != nil {
+			return err
+		}
 	}
 	return s.promote(fullScheme, preview)
 }
