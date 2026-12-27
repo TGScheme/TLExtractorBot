@@ -52,12 +52,22 @@ func (w *walker) parseReturnExpr(expr *sitter.Node, locals map[string]*sitter.No
 	obj := expr.Child(0)
 	name := streamMethodName(expr, w.src)
 
-	if obj != nil && textOf(obj, w.src) == "Vector" && name == "deserialize" {
-		elem := w.vectorElementType(expr)
-		if elem != "" {
-			return "Vector<" + elem + ">"
+	if obj != nil && textOf(obj, w.src) == "Vector" {
+		switch name {
+		case "deserialize", "TLDeserialize":
+			if elem := w.vectorElementType(expr); elem != "" {
+				return "Vector<" + elem + ">"
+			}
+			return ""
+		}
+		if prim, ok := parseStreamPrimitive(name); ok {
+			return "Vector<" + prim + ">"
 		}
 		return ""
+	}
+
+	if obj != nil && textOf(obj, w.src) == "TLEnumObject" && name == "TLdeserialize" {
+		return w.vectorElementType(expr)
 	}
 
 	if name == "TLdeserialize" {

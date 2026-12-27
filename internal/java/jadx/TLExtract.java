@@ -4,13 +4,17 @@ import jadx.api.CommentsLevel;
 import jadx.api.JadxArgs;
 import jadx.api.JadxDecompiler;
 import jadx.api.JavaClass;
+import jadx.core.dex.instructions.args.ArgType;
+import jadx.core.dex.nodes.ClassNode;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -46,13 +50,14 @@ public final class TLExtract {
         try (JadxDecompiler jadx = new JadxDecompiler(args)) {
             jadx.load();
 
+            Map<String, ClassNode> nodes = new HashMap<>();
+            for (JavaClass cls : jadx.getClasses()) {
+                index(cls.getClassNode(), nodes);
+            }
             List<JavaClass> selected = new ArrayList<>();
             for (JavaClass cls : jadx.getClasses()) {
-                for (String prefix : prefixes) {
-                    if (cls.getFullName().startsWith(prefix + ".")) {
-                        selected.add(cls);
-                        break;
-                    }
+                if (matches(cls.getFullName(), prefixes) || isSchemeClass(cls.getClassNode(), nodes)) {
+                    selected.add(cls);
                 }
             }
             if (selected.isEmpty()) {
@@ -83,5 +88,44 @@ public final class TLExtract {
                 task.get();
             }
         }
+    }
+
+    private static final String TL_OBJECT = "org.telegram.tgnet.TLObject";
+    private static final String TL_DESERIALIZER = "org.telegram.tgnet.Vector$TLDeserializer";
+    private static final String TL_ENUM = "org.telegram.tgnet.TLEnum";
+
+    private static boolean matches(String name, String[] prefixes) {
+        for (String prefix : prefixes) {
+            if (name.startsWith(prefix + ".")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void index(ClassNode node, Map<String, ClassNode> nodes) {
+        nodes.put(node.getRawName(), node);
+        for (ClassNode inner : node.getInnerClasses()) {
+            index(inner, nodes);
+        }
+    }
+
+    private static boolean isSchemeClass(ClassNode node, Map<String, ClassNode> nodes) {
+        if (node == null) {
+            return false;
+        }
+        for (ArgType type : node.getInterfaces()) {
+            if (TL_DESERIALIZER.equals(type.getObject()) || TL_ENUM.equals(type.getObject())) {
+                return true;
+            }
+        }
+        ArgType parent = node.getSuperClass();
+        if (parent == null || !parent.isObject()) {
+            return false;
+        }
+        if (TL_OBJECT.equals(parent.getObject())) {
+            return true;
+        }
+        return isSchemeClass(nodes.get(parent.getObject()), nodes);
     }
 }

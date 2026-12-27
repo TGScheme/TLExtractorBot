@@ -47,7 +47,7 @@ func parseStreamPrimitive(javaType string) (string, bool) {
 		return "int", true
 	case "readInt64", "writeInt64", "TLDeserializeLong", "deserializeLong":
 		return "long", true
-	case "readString", "writeString", "deserializeString":
+	case "readString", "writeString", "deserializeString", "TLDeserializeString":
 		return "string", true
 	case "readDouble", "writeDouble":
 		return "double", true

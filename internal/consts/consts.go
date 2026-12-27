@@ -32,20 +32,21 @@ const (
 )
 
 var (
-	AndroidChannels = []string{"TAndroidBeta", "TAndroidAPK"}
-	TempFolder      = "temp"
-	TgnetPackage    = "org.telegram.tgnet"
-	TlgenPackage    = "org.telegram.tlgen"
-	TlgenParent     = "TLgen"
-	TlgenPrefix     = "TLMethod_"
-	BannersFolder   = "banners"
-	TempBins        = path.Join(TempFolder, "bins")
-	TempApk         = path.Join(TempBins, "telegram.apk")
-	TempDex         = path.Join(TempBins, "dex")
-	TempDecompiled  = path.Join(TempFolder, "decompiled")
-	TempSourcesRoot = path.Join(TempDecompiled, "sources")
-	TempSources     = packageSources(TgnetPackage)
-	TempTlgen       = packageSources(TlgenPackage)
+	AndroidChannels      = []string{"TAndroidBeta", "TAndroidAPK"}
+	TempFolder           = "temp"
+	TgnetPackage         = "org.telegram.tgnet"
+	TlgenPackage         = "org.telegram.tlgen"
+	TlgenParent          = "TLgen"
+	TlgenPrefix          = "TLMethod_"
+	ObfuscatedTypePrefix = "Obfuscated"
+	BannersFolder        = "banners"
+	TempBins             = path.Join(TempFolder, "bins")
+	TempApk              = path.Join(TempBins, "telegram.apk")
+	TempDex              = path.Join(TempBins, "dex")
+	TempDecompiled       = path.Join(TempFolder, "decompiled")
+	TempSourcesRoot      = path.Join(TempDecompiled, "sources")
+	TempSources          = packageSources(TgnetPackage)
+	TempTlgen            = packageSources(TlgenPackage)
 )
 
 var (

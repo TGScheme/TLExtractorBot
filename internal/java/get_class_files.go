@@ -12,14 +12,14 @@ import (
 	sitter "github.com/tree-sitter/go-tree-sitter"
 )
 
-func getClassFiles(workDir string, language *sitter.Language) (map[string]string, error) {
+func getClassFiles(workDir string, language *sitter.Language) (map[string]string, bool, error) {
 	dir, err := fsutil.GetFiles(path.Join(workDir, consts.TempSources))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	newDir, err := fsutil.GetFiles(path.Join(workDir, consts.TempSources, "tl"))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	dir = append(dir, newDir...)
 
@@ -27,7 +27,7 @@ func getClassFiles(workDir string, language *sitter.Language) (map[string]string
 
 	query, queryErr := sitter.NewQuery(language, consts.JavaClassQuery)
 	if queryErr != nil {
-		return nil, queryErr
+		return nil, false, queryErr
 	}
 	defer query.Close()
 
@@ -45,11 +45,11 @@ func getClassFiles(workDir string, language *sitter.Language) (map[string]string
 			}
 			readFile, err := os.ReadFile(path.Join(file.FullPath, file.Name))
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			parser := sitter.NewParser()
 			if err = parser.SetLanguage(language); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			tree := parser.Parse(readFile, nil)
 			cursor := sitter.NewQueryCursor()
@@ -75,7 +75,7 @@ func getClassFiles(workDir string, language *sitter.Language) (map[string]string
 			}
 			readFile, err := os.ReadFile(path.Join(file.FullPath, file.Name))
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			readFile = bytes.ReplaceAll(readFile, []byte("$$"), []byte("."))
 			readFile = bytes.ReplaceAll(readFile, []byte("$"), []byte("."))
@@ -85,10 +85,14 @@ func getClassFiles(workDir string, language *sitter.Language) (map[string]string
 
 	tlgen, err := getTlgenFile(workDir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if tlgen != "" {
 		contentFiles[consts.TlgenParent] = tlgen
 	}
-	return contentFiles, nil
+	obfuscated, err := deobfuscate(workDir, language, contentFiles)
+	if err != nil {
+		return nil, false, err
+	}
+	return contentFiles, obfuscated, nil
 }

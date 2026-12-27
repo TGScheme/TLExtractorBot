@@ -12,17 +12,26 @@ func isConcreteName(name string) bool {
 	return leaf != "" && leaf[0] >= 'a' && leaf[0] <= 'z'
 }
 
-func mapResult(result string, resolve func(string) string) string {
-	if inner, ok := strings.CutPrefix(result, "Vector<"); ok && strings.HasSuffix(inner, ">") {
-		return "Vector<" + mapResult(strings.TrimSuffix(inner, ">"), resolve) + ">"
+func mapTypeName(value string, resolve func(string) string) string {
+	if prefix, inner, ok := strings.Cut(value, "?"); ok && strings.HasPrefix(prefix, "flags") {
+		return prefix + "?" + mapTypeName(inner, resolve)
 	}
-	if !isConcreteName(result) {
-		return result
+	if inner, ok := strings.CutPrefix(value, "Vector<"); ok && strings.HasSuffix(inner, ">") {
+		return "Vector<" + mapTypeName(strings.TrimSuffix(inner, ">"), resolve) + ">"
 	}
-	if resolved := resolve(result); resolved != "" {
+	if resolved := resolve(value); resolved != "" {
 		return resolved
 	}
-	return result
+	return value
+}
+
+func mapResult(result string, resolve func(string) string) string {
+	return mapTypeName(result, func(name string) string {
+		if !isConcreteName(name) {
+			return ""
+		}
+		return resolve(name)
+	})
 }
 
 func addConcreteName(concreteNames map[string]string, className, parent, predicate string) {

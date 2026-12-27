@@ -54,19 +54,20 @@ func lowerLeaf(name string) string {
 	return name[:dot+1] + strings.ToLower(leaf[0:1]) + leaf[1:]
 }
 
-func extractRawScheme(workDir string) (*types.RawTLScheme, error) {
-	classes, language, err := java.GetClasses(workDir)
+func extractRawScheme(workDir string) (*types.RawTLScheme, Coverage, error) {
+	classes, language, obfuscated, err := java.GetClasses(workDir)
 	if err != nil {
-		return nil, err
+		return nil, CoverageFull, err
 	}
 
 	layer, err := extractLayer(workDir)
 	if err != nil {
-		return nil, err
+		return nil, CoverageFull, err
 	}
 	var scheme types.RawTLScheme
 	scheme.Layer = layer
 	concreteNames := make(map[string]string)
+	sourceNames := make(map[*types.TLConstructor][]types.Parameter)
 
 	allNames := make(map[string]bool)
 	for _, parentClasses := range classes {
@@ -100,10 +101,11 @@ func extractRawScheme(workDir string) (*types.RawTLScheme, error) {
 
 			parsed, err := astparser.Parse(astClass, language)
 			if err != nil {
-				return nil, fmt.Errorf("error in %s: %w", className, err)
+				return nil, CoverageFull, fmt.Errorf("error in %s: %w", className, err)
 			}
 
 			params := parsed.Params
+			sourceParams := slices.Clone(params)
 			for i := range params {
 				if len(params[i].Name) > 0 {
 					params[i].Name = fixParamName(params[i].Name)
@@ -147,15 +149,24 @@ func extractRawScheme(workDir string) (*types.RawTLScheme, error) {
 					continue
 				}
 				addConcreteName(concreteNames, className, parent, mtProtoName)
-				scheme.Constructors = append(scheme.Constructors, &types.TLConstructor{
+				constructor := &types.TLConstructor{
 					TLBase:    baseScheme,
 					Predicate: mtProtoName,
-				})
+				}
+				sourceNames[constructor] = sourceParams
+				scheme.Constructors = append(scheme.Constructors, constructor)
 			}
 		}
 	}
+	resolveTypes(&scheme, sourceNames)
 	for _, method := range scheme.Methods {
 		method.Type = resolveConcreteName(concreteNames, method.Type)
 	}
-	return &scheme, nil
+	switch {
+	case obfuscated:
+		return &scheme, CoverageUsedObjects, nil
+	case len(classes[consts.TlgenParent]) > 0:
+		return &scheme, CoverageUsedMethods, nil
+	}
+	return &scheme, CoverageFull, nil
 }

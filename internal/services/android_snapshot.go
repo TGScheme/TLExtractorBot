@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/Laky-64/gologging"
+	"github.com/TGScheme/TLExtractorBot/internal/android"
 	"github.com/TGScheme/TLExtractorBot/internal/db"
 	"github.com/TGScheme/TLExtractorBot/internal/telegram/scheme"
 	schemeTypes "github.com/TGScheme/TLExtractorBot/internal/telegram/scheme/types"
@@ -53,24 +54,55 @@ func trustUpstream(upstream map[string]bool, missing, restored []string, exclude
 	return missing, restored
 }
 
-func ungeneratedMethods(preview *schemeTypes.TLFullScheme, extracted []string, dropped map[string]int64) map[string]bool {
-	if preview == nil {
+func unshippedObjects(preview *schemeTypes.TLFullScheme, extracted []string, dropped map[string]int64, coverage android.Coverage) map[string]bool {
+	if preview == nil || coverage == android.CoverageFull {
 		return nil
 	}
 	present := make(map[string]bool, len(extracted))
 	for _, id := range extracted {
 		present[id] = true
 	}
-	ungenerated := make(map[string]bool)
+	unshipped := make(map[string]bool)
 	for _, part := range []*schemeTypes.TLScheme{&preview.MainApi, &preview.E2EApi} {
-		for _, method := range part.Methods {
-			id := scheme.ParseConstructor(method.Constructor())
+		objects := part.GetMethods()
+		if coverage == android.CoverageUsedObjects {
+			objects = append(objects, part.GetConstructors()...)
+		}
+		for _, object := range objects {
+			id := scheme.ParseConstructor(object.Constructor())
 			if _, isDropped := dropped[id]; !present[id] && !isDropped {
-				ungenerated[id] = true
+				unshipped[id] = true
 			}
 		}
 	}
-	return ungenerated
+	return unshipped
+}
+
+func withoutOrphanMethods(fullScheme, preview *schemeTypes.TLFullScheme, unshipped map[string]bool) map[string]bool {
+	if preview == nil {
+		return unshipped
+	}
+	declared := make(map[string]bool)
+	for _, part := range []*schemeTypes.TLScheme{&fullScheme.MainApi, &fullScheme.E2EApi} {
+		for _, constructor := range part.Constructors {
+			declared[constructor.Type] = true
+		}
+	}
+	for _, part := range []*schemeTypes.TLScheme{&preview.MainApi, &preview.E2EApi} {
+		for _, constructor := range part.Constructors {
+			if unshipped[scheme.ParseConstructor(constructor.Constructor())] {
+				declared[constructor.Type] = true
+			}
+		}
+	}
+	for _, part := range []*schemeTypes.TLScheme{&preview.MainApi, &preview.E2EApi} {
+		for _, method := range part.Methods {
+			if result := android.BaseType(method.Type); !declared[result] && !android.IsBuiltinType(result) {
+				delete(unshipped, scheme.ParseConstructor(method.Constructor()))
+			}
+		}
+	}
+	return unshipped
 }
 
 func otherPackageObjects(others, extracted []string, excluded map[string]bool) map[string]bool {
@@ -87,7 +119,7 @@ func otherPackageObjects(others, extracted []string, excluded map[string]bool) m
 	return kept
 }
 
-func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTypes.TLFullScheme, extracted []string, generated bool) error {
+func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTypes.TLFullScheme, extracted []string, coverage android.Coverage) error {
 	previous, err := s.db.LoadExtractedObjects(update.Package)
 	if err != nil {
 		return err
@@ -98,13 +130,10 @@ func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTyp
 	}
 	build := int64(update.BuildNumber)
 	missing, restored, excluded := resolveDropped(previous, extracted, dropped, build)
-	var ungenerated map[string]bool
-	if generated {
-		ungenerated = ungeneratedMethods(preview, extracted, dropped)
-		missing = slices.DeleteFunc(missing, func(id string) bool { return ungenerated[id] })
-		for id := range ungenerated {
-			delete(excluded, id)
-		}
+	unshipped := unshippedObjects(preview, extracted, dropped, coverage)
+	missing = slices.DeleteFunc(missing, func(id string) bool { return unshipped[id] })
+	for id := range unshipped {
+		delete(excluded, id)
 	}
 	if len(previous) > 0 && float64(len(missing)) > float64(len(previous))*maxRemovalRatio {
 		return fmt.Errorf(
@@ -136,8 +165,8 @@ func (s *Service) applyDropped(update UpdateInfo, fullScheme, preview *schemeTyp
 	if kept := scheme.KeepObjects(fullScheme, preview, otherPackageObjects(others, extracted, excluded)); kept > 0 {
 		gologging.Info(fmt.Sprintf("scheme: kept %d objects that only the other apk packages carry", kept))
 	}
-	if kept := scheme.KeepObjects(fullScheme, preview, ungenerated); kept > 0 {
-		gologging.Info(fmt.Sprintf("scheme: kept %d methods that %s no longer generates", kept, update.Package))
+	if kept := scheme.KeepObjects(fullScheme, preview, withoutOrphanMethods(fullScheme, preview, unshipped)); kept > 0 {
+		gologging.Info(fmt.Sprintf("scheme: kept %d objects that %s no longer ships", kept, update.Package))
 	}
 	return db.IgnoreNoRows(s.db.SaveExtractedObjects(update.Package, extracted))
 }

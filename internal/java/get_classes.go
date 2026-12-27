@@ -9,26 +9,26 @@ import (
 	java "github.com/tree-sitter/tree-sitter-java/bindings/go"
 )
 
-func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.Language, error) {
+func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.Language, bool, error) {
 	language := sitter.NewLanguage(java.Language())
-	files, err := getClassFiles(workDir, language)
+	files, obfuscated, err := getClassFiles(workDir, language)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 
 	query, queryErr := sitter.NewQuery(language, consts.JavaClassWithNameQuery)
 	if queryErr != nil {
-		return nil, nil, queryErr
+		return nil, nil, false, queryErr
 	}
 	defer query.Close()
 	classVarsQuery, queryErr := sitter.NewQuery(language, consts.ExtractJavaVars)
 	if queryErr != nil {
-		return nil, nil, queryErr
+		return nil, nil, false, queryErr
 	}
 	defer classVarsQuery.Close()
 	classMethQuery, queryErr := sitter.NewQuery(language, consts.ExtractJavaFunctions)
 	if queryErr != nil {
-		return nil, nil, queryErr
+		return nil, nil, false, queryErr
 	}
 	defer classMethQuery.Close()
 
@@ -41,7 +41,7 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 		parser := sitter.NewParser()
 		err = parser.SetLanguage(language)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		fileBytes := []byte(file)
 		tree := parser.Parse(fileBytes, nil)
@@ -56,7 +56,7 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 			parserClass := sitter.NewParser()
 			err = parserClass.SetLanguage(parser.Language())
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, false, err
 			}
 			classBytes := []byte(data.Captures[0].Node.Utf8Text(fileBytes))
 			classTree := parserClass.Parse(classBytes, nil)
@@ -67,7 +67,7 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 			for varData := classVarsMatches.Next(); varData != nil; varData = classVarsMatches.Next() {
 				info, err := GetVarInfo(varData.Captures[0].Node, classBytes)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, false, err
 				}
 				if info == nil {
 					continue
@@ -151,6 +151,11 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 			if _, ok := classInfo.Vars["constructor"]; !ok {
 				continue
 			}
+			if _, ok := allClassesReturn[classInfo.ExtendsPackage][classInfo.ExtendsName]; !ok {
+				if _, generated := allClassesReturn[consts.TlgenParent][classInfo.ExtendsName]; generated {
+					classInfo.ExtendsPackage = consts.TlgenParent
+				}
+			}
 
 			classesReturn[parent][className] = &types.AstClass{
 				Vars:            classInfo.Vars,
@@ -177,5 +182,5 @@ func GetClasses(workDir string) (map[string]map[string]*types.AstClass, *sitter.
 		}
 	}
 
-	return classesReturn, language, nil
+	return classesReturn, language, obfuscated, nil
 }
