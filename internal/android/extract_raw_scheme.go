@@ -54,7 +54,7 @@ func lowerLeaf(name string) string {
 	return name[:dot+1] + strings.ToLower(leaf[0:1]) + leaf[1:]
 }
 
-func extractRawScheme(workDir string) (*types.RawTLScheme, Coverage, error) {
+func extractRawScheme(workDir string, knownTypes map[string]bool) (*types.RawTLScheme, Coverage, error) {
 	classes, language, obfuscated, err := java.GetClasses(workDir)
 	if err != nil {
 		return nil, CoverageFull, err
@@ -158,7 +158,7 @@ func extractRawScheme(workDir string) (*types.RawTLScheme, Coverage, error) {
 			}
 		}
 	}
-	resolveTypes(&scheme, sourceNames)
+	resolveTypes(&scheme, sourceNames, knownTypes)
 	for _, method := range scheme.Methods {
 		method.Type = resolveConcreteName(concreteNames, method.Type)
 	}

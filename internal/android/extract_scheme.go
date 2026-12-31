@@ -10,9 +10,20 @@ import (
 	schemeTypes "github.com/TGScheme/TLExtractorBot/internal/telegram/scheme/types"
 )
 
-func ExtractScheme(workDir string, client *scheme.Client, branch string) (*schemeTypes.TLFullScheme, []string, Coverage, error) {
+func ExtractScheme(workDir string, client *scheme.Client, branch string, known *schemeTypes.TLFullScheme) (*schemeTypes.TLFullScheme, []string, Coverage, error) {
+	if err := client.RefreshUpstream(branch); err != nil {
+		return nil, nil, CoverageFull, err
+	}
+	knownTypes := client.UpstreamTypes()
+	if known != nil {
+		for _, part := range []*schemeTypes.TLScheme{&known.MainApi, &known.E2EApi} {
+			for _, constructor := range part.Constructors {
+				knownTypes[constructor.Type] = true
+			}
+		}
+	}
 	start := time.Now()
-	rawScheme, coverage, err := extractRawScheme(workDir)
+	rawScheme, coverage, err := extractRawScheme(workDir, knownTypes)
 	if err != nil {
 		return nil, nil, CoverageFull, err
 	}
@@ -25,7 +36,7 @@ func ExtractScheme(workDir string, client *scheme.Client, branch string) (*schem
 		extracted = append(extracted, scheme.ParseConstructor(method.Constructor()))
 	}
 	start = time.Now()
-	fullScheme, err := client.MergeSmartUpstream(rawScheme, schemeTypes.AndroidPatch, branch)
+	fullScheme, err := client.MergeSmartUpstream(rawScheme, schemeTypes.AndroidPatch)
 	if err != nil {
 		return nil, nil, CoverageFull, err
 	}

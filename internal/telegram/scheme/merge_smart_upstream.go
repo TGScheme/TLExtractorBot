@@ -4,10 +4,11 @@ import (
 	"github.com/TGScheme/TLExtractorBot/internal/telegram/scheme/types"
 )
 
-func (ctx *Client) MergeSmartUpstream(rawScheme *types.RawTLScheme, patchOs types.PatchOS, branch string) (*types.TLFullScheme, error) {
-	if err := ctx.UpdateUpstreamCache("android", nil, branch); err != nil {
-		return nil, err
-	}
+func (ctx *Client) RefreshUpstream(branch string) error {
+	return ctx.UpdateUpstreamCache("android", nil, branch)
+}
+
+func (ctx *Client) MergeSmartUpstream(rawScheme *types.RawTLScheme, patchOs types.PatchOS) (*types.TLFullScheme, error) {
 	return ctx.MergeUpstream(rawScheme, patchOs, true, func(isE2E bool) (*types.TLRemoteScheme, error) {
 		if isE2E {
 			return &types.TLRemoteScheme{

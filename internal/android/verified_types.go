@@ -31,8 +31,8 @@ func BaseType(value string) string {
 	return base
 }
 
-func resolveTypes(raw *types.RawTLScheme, sourceParams map[*types.TLConstructor][]types.Parameter) {
-	for resolveUnverifiedTypes(raw, sourceParams) || resolveNarrowedTypes(raw, sourceParams) {
+func resolveTypes(raw *types.RawTLScheme, sourceParams map[*types.TLConstructor][]types.Parameter, knownTypes map[string]bool) {
+	for resolveUnverifiedTypes(raw, sourceParams, knownTypes) || resolveNarrowedTypes(raw, sourceParams) {
 	}
 	for _, constructor := range raw.Constructors {
 		if isPlaceholder(constructor.Type) {
@@ -45,7 +45,7 @@ func isPlaceholder(name string) bool {
 	return strings.HasPrefix(name, consts.ObfuscatedTypePrefix)
 }
 
-func resolveUnverifiedTypes(raw *types.RawTLScheme, sourceParams map[*types.TLConstructor][]types.Parameter) bool {
+func resolveUnverifiedTypes(raw *types.RawTLScheme, sourceParams map[*types.TLConstructor][]types.Parameter, knownTypes map[string]bool) bool {
 	changed := false
 	for {
 		renamed := make(map[string]string)
@@ -54,7 +54,7 @@ func resolveUnverifiedTypes(raw *types.RawTLScheme, sourceParams map[*types.TLCo
 			if len(group.failed) == 0 {
 				continue
 			}
-			name := verifiedTypeName(group.failed, typeName, sourceParams)
+			name := verifiedTypeName(group.failed, typeName, sourceParams, knownTypes)
 			if name == "" {
 				continue
 			}
@@ -130,9 +130,9 @@ func groupTypes(raw *types.RawTLScheme, sourceParams map[*types.TLConstructor][]
 	return groups
 }
 
-func verifiedTypeName(constructors []*types.TLConstructor, typeName string, sourceParams map[*types.TLConstructor][]types.Parameter) string {
+func verifiedTypeName(constructors []*types.TLConstructor, typeName string, sourceParams map[*types.TLConstructor][]types.Parameter, knownTypes map[string]bool) string {
 	var verified []string
-	for _, candidate := range typeCandidates(constructors) {
+	for _, candidate := range typeCandidates(constructors, knownTypes) {
 		rename := func(name string) string {
 			if name == typeName {
 				return candidate
@@ -162,9 +162,15 @@ func verifiedTypeName(constructors []*types.TLConstructor, typeName string, sour
 	return verified[0]
 }
 
-func typeCandidates(constructors []*types.TLConstructor) []string {
+func typeCandidates(constructors []*types.TLConstructor, knownTypes map[string]bool) []string {
 	seen := make(map[string]bool)
 	var candidates []string
+	for _, name := range slices.Sorted(maps.Keys(knownTypes)) {
+		if !isPlaceholder(name) && !seen[name] {
+			seen[name] = true
+			candidates = append(candidates, name)
+		}
+	}
 	for _, constructor := range constructors {
 		namespace, leaf := "", constructor.Predicate
 		if dot := strings.LastIndex(leaf, "."); dot >= 0 {
