@@ -475,30 +475,39 @@ func (s *Service) publishPage(layer int, title, html, draftPath string) (string,
 }
 
 func (s *Service) stableBaseline(preview *schemeTypes.TLFullScheme, layer int) (*schemeTypes.TLFullScheme, error) {
+	var candidates []*schemeTypes.TLFullScheme
 	for _, role := range []models.SchemeRoleEnum{models.SchemeRoleEnumSynced, models.SchemeRoleEnumSyncedPrevious} {
 		synced, err := s.db.LoadScheme(role)
 		if err != nil {
 			return nil, err
 		}
-		if synced != nil && synced.Layer < layer {
-			return synced, nil
-		}
+		candidates = append(candidates, synced)
 	}
 	recent, err := s.db.RecentStore.ListRecentLayers()
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(recent, int64(layer)) {
-		return preview, nil
+	published := preview
+	if slices.Contains(recent, int64(layer)) {
+		stable, err := s.db.LoadScheme(models.SchemeRoleEnumStable)
+		if err != nil {
+			return nil, err
+		}
+		if stable != nil {
+			published = stable
+		}
 	}
-	stable, err := s.db.LoadScheme(models.SchemeRoleEnumStable)
-	if err != nil {
-		return nil, err
+	candidates = append(candidates, published)
+	var baseline *schemeTypes.TLFullScheme
+	for _, candidate := range candidates {
+		if candidate != nil && candidate.Layer < layer && (baseline == nil || candidate.Layer > baseline.Layer) {
+			baseline = candidate
+		}
 	}
-	if stable == nil {
-		return preview, nil
+	if baseline == nil {
+		return published, nil
 	}
-	return stable, nil
+	return baseline, nil
 }
 
 func (s *Service) syncedScheme(preview *schemeTypes.TLFullScheme) (*schemeTypes.TLFullScheme, error) {
