@@ -50,11 +50,13 @@ func resolveUnverifiedTypes(raw *types.RawTLScheme, sourceParams map[*types.TLCo
 	for {
 		renamed := make(map[string]string)
 		moved := 0
+		usages := fieldUsages(raw, sourceParams)
 		for typeName, group := range groupTypes(raw, sourceParams) {
 			if len(group.failed) == 0 {
 				continue
 			}
-			name := verifiedTypeName(group.failed, typeName, sourceParams, knownTypes)
+			tiers := typeCandidates(group.failed, usages[typeName], knownTypes)
+			name := verifiedTypeName(group.failed, typeName, sourceParams, tiers)
 			if name == "" {
 				continue
 			}
@@ -130,67 +132,163 @@ func groupTypes(raw *types.RawTLScheme, sourceParams map[*types.TLConstructor][]
 	return groups
 }
 
-func verifiedTypeName(constructors []*types.TLConstructor, typeName string, sourceParams map[*types.TLConstructor][]types.Parameter, knownTypes map[string]bool) string {
-	var verified []string
-	for _, candidate := range typeCandidates(constructors, knownTypes) {
-		rename := func(name string) string {
-			if name == typeName {
-				return candidate
-			}
-			return ""
-		}
-		checked := 0
-		matches := true
-		for _, constructor := range constructors {
-			params := mapParams(sourceParams[constructor], rename)
-			if hasPlaceholder(params) {
+func verifiedTypeName(constructors []*types.TLConstructor, typeName string, sourceParams map[*types.TLConstructor][]types.Parameter, tiers [][]string) string {
+	tried := make(map[string]bool)
+	for _, tier := range tiers {
+		var verified []string
+		for _, candidate := range tier {
+			if tried[candidate] || isPlaceholder(candidate) {
 				continue
 			}
-			checked++
-			if !scheme.MatchesID(constructor.Predicate, candidate, params, constructor.ID) {
-				matches = false
-				break
+			tried[candidate] = true
+			if matchesAll(constructors, typeName, candidate, sourceParams) {
+				verified = append(verified, candidate)
 			}
 		}
-		if matches && checked > 0 {
-			verified = append(verified, candidate)
+		switch len(verified) {
+		case 0:
+			continue
+		case 1:
+			return verified[0]
+		default:
+			return ""
 		}
 	}
-	if len(verified) != 1 {
-		return ""
-	}
-	return verified[0]
+	return ""
 }
 
-func typeCandidates(constructors []*types.TLConstructor, knownTypes map[string]bool) []string {
-	seen := make(map[string]bool)
-	var candidates []string
-	for _, name := range slices.Sorted(maps.Keys(knownTypes)) {
-		if !isPlaceholder(name) && !seen[name] {
-			seen[name] = true
-			candidates = append(candidates, name)
+func matchesAll(constructors []*types.TLConstructor, typeName, candidate string, sourceParams map[*types.TLConstructor][]types.Parameter) bool {
+	rename := func(name string) string {
+		if name == typeName {
+			return candidate
+		}
+		return ""
+	}
+	checked := 0
+	for _, constructor := range constructors {
+		params := mapParams(sourceParams[constructor], rename)
+		if hasPlaceholder(params) {
+			continue
+		}
+		checked++
+		if !scheme.MatchesID(constructor.Predicate, candidate, params, constructor.ID) {
+			return false
 		}
 	}
+	return checked > 0
+}
+
+func typeCandidates(constructors []*types.TLConstructor, fields []fieldUsage, knownTypes map[string]bool) [][]string {
+	var predicateNames, fieldNames []string
 	for _, constructor := range constructors {
-		namespace, leaf := "", constructor.Predicate
-		if dot := strings.LastIndex(leaf, "."); dot >= 0 {
-			namespace, leaf = leaf[:dot+1], leaf[dot+1:]
-		}
-		words := camelWords(leaf)
+		namespace, words := predicateWords(constructor.Predicate)
 		for start := range words {
 			for end := start + 1; end <= len(words); end++ {
 				name := strings.Join(words[start:end], "")
-				name = strings.ToUpper(name[:1]) + name[1:]
-				for _, candidate := range []string{namespace + name, name} {
-					if !seen[candidate] {
-						seen[candidate] = true
-						candidates = append(candidates, candidate)
-					}
+				predicateNames = append(predicateNames, namespace+name, name)
+			}
+		}
+		for _, field := range fields {
+			for _, suffix := range field.suffixes() {
+				fieldNames = append(fieldNames, namespace+suffix, suffix)
+				for end := 1; end <= len(words); end++ {
+					prefix := joinOverlapping(words[:end], suffix)
+					fieldNames = append(fieldNames, namespace+prefix, prefix)
 				}
 			}
 		}
 	}
-	return candidates
+	return [][]string{predicateNames, fieldNames, slices.Sorted(maps.Keys(knownTypes))}
+}
+
+func predicateWords(predicate string) (string, []string) {
+	namespace, leaf := "", predicate
+	if dot := strings.LastIndex(leaf, "."); dot >= 0 {
+		namespace, leaf = leaf[:dot+1], leaf[dot+1:]
+	}
+	words := camelWords(leaf)
+	for i := range words {
+		words[i] = capitalize(words[i])
+	}
+	return namespace, words
+}
+
+func joinOverlapping(prefix []string, suffix string) string {
+	joined := strings.Join(prefix, "")
+	for overlap := len(prefix); overlap > 0; overlap-- {
+		tail := strings.Join(prefix[len(prefix)-overlap:], "")
+		if strings.HasPrefix(suffix, tail) {
+			return strings.TrimSuffix(joined, tail) + suffix
+		}
+	}
+	return joined + suffix
+}
+
+type fieldUsage struct {
+	name   string
+	vector bool
+}
+
+func (field fieldUsage) suffixes() []string {
+	var words []string
+	for part := range strings.SplitSeq(field.name, "_") {
+		for _, word := range camelWords(part) {
+			if word != "" {
+				words = append(words, capitalize(word))
+			}
+		}
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	lasts := []string{words[len(words)-1]}
+	if field.vector {
+		lasts = append(lasts, singular(lasts[0]))
+	}
+	var suffixes []string
+	for _, last := range lasts {
+		for start := range words {
+			suffixes = append(suffixes, strings.Join(words[start:len(words)-1], "")+last)
+		}
+	}
+	return suffixes
+}
+
+func singular(word string) string {
+	switch {
+	case strings.HasSuffix(word, "ies"):
+		return strings.TrimSuffix(word, "ies") + "y"
+	case strings.HasSuffix(word, "ss"):
+		return word
+	}
+	return strings.TrimSuffix(word, "s")
+}
+
+func capitalize(word string) string {
+	if word == "" {
+		return word
+	}
+	return strings.ToUpper(word[:1]) + word[1:]
+}
+
+func fieldUsages(raw *types.RawTLScheme, sourceParams map[*types.TLConstructor][]types.Parameter) map[string][]fieldUsage {
+	usages := make(map[string][]fieldUsage)
+	add := func(params []types.Parameter) {
+		for _, param := range params {
+			usage := fieldUsage{name: param.Name, vector: strings.Contains(param.Type, "Vector<")}
+			base := BaseType(param.Type)
+			if !slices.Contains(usages[base], usage) {
+				usages[base] = append(usages[base], usage)
+			}
+		}
+	}
+	for _, constructor := range raw.Constructors {
+		add(sourceParams[constructor])
+	}
+	for _, method := range raw.Methods {
+		add(method.Params)
+	}
+	return usages
 }
 
 func camelWords(name string) []string {
