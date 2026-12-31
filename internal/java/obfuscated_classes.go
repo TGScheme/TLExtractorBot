@@ -25,6 +25,7 @@ type obfuscatedClass struct {
 	deserializes string
 	elements     map[string]*sitter.Node
 	constants    []enumConstant
+	selector     string
 }
 
 type enumConstant struct {
@@ -110,11 +111,12 @@ func newObfuscatedClass(tree *sitter.Tree, src []byte) *obfuscatedClass {
 	if decl.Kind() == "enum_declaration" {
 		class.readConstants()
 	}
+	class.selector = class.readSelector()
 	var labels []string
 	for _, method := range class.methods() {
 		name := method.ChildByFieldName("name").Utf8Text(src)
 		if body := method.ChildByFieldName("body"); body != nil {
-			for _, group := range switchGroups(body, src) {
+			for _, group := range class.switchGroups(body) {
 				if group.label != "default" && !slices.Contains(labels, group.label) {
 					labels = append(labels, group.label)
 				}
@@ -126,7 +128,7 @@ func newObfuscatedClass(tree *sitter.Tree, src []byte) *obfuscatedClass {
 		case isDeserializerMethod(method, src):
 			class.deserializes = name
 		case class.deserializer && name == "deserialize":
-			class.elements = switchReturns(method, src)
+			class.elements = class.switchReturns(method)
 		}
 	}
 	class.expandCases(append(labels, "default"))
@@ -208,7 +210,7 @@ func (class *obfuscatedClass) readNames(method *sitter.Node) {
 	if body == nil {
 		return
 	}
-	if groups := switchGroups(body, class.src); groups != nil {
+	if groups := class.switchGroups(body); groups != nil {
 		for _, group := range groups {
 			if name := returnedString(group.statements, class.src); name != "" {
 				class.cases = append(class.cases, obfuscatedCase{label: group.label, tlName: name})
@@ -266,7 +268,50 @@ type switchGroup struct {
 	statements *sitter.Node
 }
 
-func switchGroups(body *sitter.Node, src []byte) []switchGroup {
+func (class *obfuscatedClass) readSelector() string {
+	body := class.decl.ChildByFieldName("body")
+	if body == nil {
+		return ""
+	}
+	for i := uint(0); i < body.NamedChildCount(); i++ {
+		member := body.NamedChild(i)
+		if member.Kind() != "constructor_declaration" {
+			continue
+		}
+		params := member.ChildByFieldName("parameters")
+		if params == nil || params.NamedChildCount() != 1 {
+			continue
+		}
+		param := params.NamedChild(0).ChildByFieldName("name")
+		if param == nil {
+			continue
+		}
+		selector := ""
+		walkNodes(member.ChildByFieldName("body"), func(n *sitter.Node) bool {
+			if selector != "" {
+				return false
+			}
+			if n.Kind() != "assignment_expression" {
+				return true
+			}
+			left, right := n.ChildByFieldName("left"), n.ChildByFieldName("right")
+			if left != nil && right != nil && left.Kind() == "field_access" && right.Utf8Text(class.src) == param.Utf8Text(class.src) {
+				selector = left.Utf8Text(class.src)
+			}
+			return false
+		})
+		if selector != "" {
+			return selector
+		}
+	}
+	return ""
+}
+
+func (class *obfuscatedClass) switchGroups(body *sitter.Node) []switchGroup {
+	if class.selector == "" {
+		return nil
+	}
+	src := class.src
 	var groups []switchGroup
 	walkNodes(body, func(n *sitter.Node) bool {
 		if groups != nil {
@@ -276,7 +321,7 @@ func switchGroups(body *sitter.Node, src []byte) []switchGroup {
 			return true
 		}
 		condition := n.ChildByFieldName("condition")
-		if condition == nil || strings.Trim(condition.Utf8Text(src), "() ") != "this.a" {
+		if condition == nil || strings.Trim(condition.Utf8Text(src), "() ") != class.selector {
 			return true
 		}
 		block := n.ChildByFieldName("body")
@@ -304,13 +349,13 @@ func switchLabel(label *sitter.Node, src []byte) string {
 	return label.NamedChild(0).Utf8Text(src)
 }
 
-func switchReturns(method *sitter.Node, src []byte) map[string]*sitter.Node {
+func (class *obfuscatedClass) switchReturns(method *sitter.Node) map[string]*sitter.Node {
 	body := method.ChildByFieldName("body")
 	if body == nil {
 		return nil
 	}
 	returns := make(map[string]*sitter.Node)
-	groups := switchGroups(body, src)
+	groups := class.switchGroups(body)
 	if groups == nil {
 		if expr := lastReturn(body); expr != nil {
 			returns[""] = expr

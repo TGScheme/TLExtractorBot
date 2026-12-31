@@ -318,7 +318,7 @@ func (class *obfuscatedClass) caseBody(label string) string {
 			if block == nil {
 				continue
 			}
-			groups := switchGroups(block, class.src)
+			groups := class.switchGroups(block)
 			if groups == nil {
 				out.WriteString(member.Utf8Text(class.src) + "\n")
 				continue
